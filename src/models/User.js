@@ -29,6 +29,59 @@ const commitmentSchema = new mongoose.Schema(
   { _id: true }
 );
 
+const categoryBudgetSchema = new mongoose.Schema(
+  {
+    category: {
+      type: String,
+      required: true,
+    },
+    amount: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+  },
+  { _id: false }
+);
+
+const budgetPlanSchema = new mongoose.Schema(
+  {
+    month: {
+      type: String,
+      required: true,
+    },
+    monthlyIncome: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    monthlyCommitments: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    savingsSuggestion: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    flexibleBudget: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    categories: {
+      type: [categoryBudgetSchema],
+      default: [],
+    },
+    acceptedAt: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  { _id: false }
+);
+
 const financialProfileSchema = new mongoose.Schema(
   {
     employmentStatus: {
@@ -135,6 +188,10 @@ const userSchema = new mongoose.Schema(
     financialProfile: {
       type: financialProfileSchema,
       default: () => ({}),
+    },
+    budgetPlan: {
+      type: budgetPlanSchema,
+      default: null,
     },
   },
   { timestamps: true }
