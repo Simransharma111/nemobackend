@@ -1,14 +1,12 @@
-const jwt = require('jsonwebtoken');
 
-module.exports = function auth(req, res, next) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-  if (!token) return res.status(401).json({ error: 'Not authenticated' });
+const router = require('express').Router();
 
-  try {
-    req.userId = jwt.verify(token, process.env.JWT_SECRET).id;
-    next();
-  } catch {
-    res.status(401).json({ error: 'Session expired. Please log in again.' });
-  }
-};
+const {
+  signup,
+  login
+} = require('../controllers/authController');
+
+router.post('/signup', signup);
+router.post('/login', login);
+
+module.exports = router;
