@@ -11,6 +11,7 @@ app.use('/auth', require('./routes/auth'));
 app.use('/', require('./routes/profile'));
 app.use('/budget', require('./routes/budget'));
 app.use('/payments', require('./routes/payments'));
+app.use('/chat', require('./routes/chat'));
 app.use(notFound);
 app.use(errorHandler);
 
