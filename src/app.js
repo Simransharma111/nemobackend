@@ -9,6 +9,7 @@ app.use(express.json({ limit: '1mb' }));
 app.get('/', (req, res) => res.send('Nemo server running'));
 app.use('/auth', require('./routes/auth'));
 app.use('/', require('./routes/profile'));
+app.use('/budget', require('./routes/budget'));
 
 app.use(notFound);
 app.use(errorHandler);
