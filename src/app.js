@@ -10,7 +10,7 @@ app.get('/', (req, res) => res.send('Nemo server running'));
 app.use('/auth', require('./routes/auth'));
 app.use('/', require('./routes/profile'));
 app.use('/budget', require('./routes/budget'));
-
+app.use('/payments', require('./routes/payments'));
 app.use(notFound);
 app.use(errorHandler);
 
