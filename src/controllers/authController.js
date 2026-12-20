@@ -1,146 +1,95 @@
 
-const User = require('../models/User');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const User = require('../models/User');
 
-const generateToken = (userId) => {
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const signToken = (id) => {
   if (!process.env.JWT_SECRET) {
     throw new Error('JWT_SECRET is not configured');
   }
 
   return jwt.sign(
-    { id: userId },
+    { id: id.toString() },
     process.env.JWT_SECRET,
-    { expiresIn: '7d' }
+    { expiresIn: '30d' }
   );
 };
 
-// SIGNUP
-exports.signup = async (req, res, next) => {
-  try {
-    const { name, email, password } = req.body || {};
+const publicUser = (user) => ({
+  id: user._id.toString(),
+  name: user.name,
+  email: user.email,
+  onboardingCompleted: user.onboardingCompleted,
+});
 
-    if (!name || !email || !password) {
-      return res.status(400).json({
-        error: 'Name, email and password are required'
-      });
-    }
+exports.signup = async (req, res) => {
+  const name = typeof req.body.name === 'string'
+    ? req.body.name.trim()
+    : '';
 
-    const cleanName = name.trim();
-    const cleanEmail = email.trim().toLowerCase();
+  const email = typeof req.body.email === 'string'
+    ? req.body.email.trim().toLowerCase()
+    : '';
 
-    if (!cleanName) {
-      return res.status(400).json({
-        error: 'Name is required'
-      });
-    }
+  const password = typeof req.body.password === 'string'
+    ? req.body.password
+    : '';
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      return res.status(400).json({
-        error: 'Please enter a valid email address'
-      });
-    }
-
-    if (typeof password !== 'string' || password.length < 8) {
-      return res.status(400).json({
-        error: 'Password must be at least 8 characters'
-      });
-    }
-
-    if (password.length > 72) {
-      return res.status(400).json({
-        error: 'Password is too long'
-      });
-    }
-
-    const existingUser = await User.findOne({
-      email: cleanEmail
-    });
-
-    if (existingUser) {
-      return res.status(409).json({
-        error: 'An account with this email already exists'
-      });
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 12);
-
-    const user = await User.create({
-      name: cleanName,
-      email: cleanEmail,
-      password: hashedPassword
-    });
-
-    const token = generateToken(user._id);
-
-    return res.status(201).json({
-      message: 'Account created successfully',
-      token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        onboardingCompleted: user.onboardingCompleted
-      }
-    });
-  } catch (error) {
-    if (error.code === 11000) {
-      return res.status(409).json({
-        error: 'An account with this email already exists'
-      });
-    }
-
-    next(error);
+  if (!name || name.length > 80) {
+    return res.status(400).json({ error: 'Please enter a valid name.' });
   }
+
+  if (!EMAIL_RE.test(email)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+
+  if (password.length < 6 || password.length > 128) {
+    return res.status(400).json({ error: 'Password must be between 6 and 128 characters.' });
+  }
+
+  const existingUser = await User.findOne({ email });
+
+  if (existingUser) {
+    return res.status(409).json({ error: 'This email is already registered.' });
+  }
+
+  const hashedPassword = await bcrypt.hash(password, 12);
+
+  const user = await User.create({
+    name,
+    email,
+    password: hashedPassword,
+  });
+
+  return res.status(201).json({
+    token: signToken(user._id),
+    user: publicUser(user),
+  });
 };
 
-// LOGIN
-exports.login = async (req, res, next) => {
-  try {
-    const { email, password } = req.body || {};
+exports.login = async (req, res) => {
+  const email = typeof req.body.email === 'string'
+    ? req.body.email.trim().toLowerCase()
+    : '';
 
-    if (!email || !password) {
-      return res.status(400).json({
-        error: 'Email and password are required'
-      });
-    }
+  const password = typeof req.body.password === 'string'
+    ? req.body.password
+    : '';
 
-    const cleanEmail = email.trim().toLowerCase();
-
-    const user = await User.findOne({
-      email: cleanEmail
-    }).select('+password');
-
-    if (!user) {
-      return res.status(401).json({
-        error: 'Invalid email or password'
-      });
-    }
-
-    const isMatch = await bcrypt.compare(
-      password,
-      user.password
-    );
-
-    if (!isMatch) {
-      return res.status(401).json({
-        error: 'Invalid email or password'
-      });
-    }
-
-    const token = generateToken(user._id);
-
-    return res.status(200).json({
-      message: 'Login successful',
-      token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        onboardingCompleted: user.onboardingCompleted
-      }
-    });
-  } catch (error) {
-    next(error);
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Email and password are required.' });
   }
+
+  const user = await User.findOne({ email }).select('+password');
+
+  if (!user || !(await bcrypt.compare(password, user.password))) {
+    return res.status(401).json({ error: 'Wrong email or password.' });
+  }
+
+  return res.json({
+    token: signToken(user._id),
+    user: publicUser(user),
+  });
 };
