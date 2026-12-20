@@ -14,6 +14,66 @@ const CATEGORIES = [
   'Other',
 ];
 
+function isValidAmount(amount) {
+  return (
+    Number.isFinite(amount) &&
+    amount >= 0.01 &&
+    Math.round(amount * 100) === amount * 100
+  );
+}
+
+function createReference() {
+  return `NEMO${Date.now()}${crypto.randomBytes(4).toString('hex')}`
+    .toUpperCase();
+}
+
+// NEW: Create a QR-scanned payment record.
+// Only amount and category are saved.
+// QR contents and recipient details stay on the phone.
+router.post('/qr-payment', auth, async (req, res, next) => {
+  try {
+    const amount = Number(req.body.amount);
+    const category = String(req.body.category || '').trim();
+
+    if (!isValidAmount(amount)) {
+      return res.status(400).json({
+        error: 'Enter a valid payment amount.',
+      });
+    }
+
+    if (!CATEGORIES.includes(category)) {
+      return res.status(400).json({
+        error: 'Select a valid budget category.',
+      });
+    }
+
+    const payment = await Payment.create({
+      userId: req.userId,
+      amount,
+      category,
+      reference: createReference(),
+      paymentMethod: 'qr_scan_upi',
+      status: 'initiated',
+    });
+
+    return res.status(201).json({
+      message: 'Payment record created.',
+      payment: {
+        id: payment._id,
+        amount: payment.amount,
+        category: payment.category,
+        reference: payment.reference,
+        status: payment.status,
+        createdAt: payment.createdAt,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// EXISTING: Legacy merchant-prefilled payment endpoint.
+// Retained temporarily for compatibility with the old frontend.
 router.post('/upi-intent', auth, async (req, res, next) => {
   try {
     const merchantName = String(req.body.merchantName || '').trim();
@@ -25,29 +85,36 @@ router.post('/upi-intent', auth, async (req, res, next) => {
     const amount = Number(req.body.amount);
 
     if (!merchantName || merchantName.length > 80) {
-      return res.status(400).json({ error: 'Enter a valid merchant name.' });
+      return res.status(400).json({
+        error: 'Enter a valid merchant name.',
+      });
     }
 
     if (!/^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9.-]{2,64}$/.test(merchantVpa)) {
-      return res.status(400).json({ error: 'Enter a valid UPI ID.' });
+      return res.status(400).json({
+        error: 'Enter a valid UPI ID.',
+      });
     }
 
-    if (!Number.isFinite(amount) || amount < 0.01 ||
-        Math.round(amount * 100) !== amount * 100) {
-      return res.status(400).json({ error: 'Enter a valid payment amount.' });
+    if (!isValidAmount(amount)) {
+      return res.status(400).json({
+        error: 'Enter a valid payment amount.',
+      });
     }
 
     if (!CATEGORIES.includes(category)) {
-      return res.status(400).json({ error: 'Select a valid budget category.' });
+      return res.status(400).json({
+        error: 'Select a valid budget category.',
+      });
     }
 
     if (!description || description.length > 120) {
-      return res.status(400).json({ error: 'Enter a valid payment description.' });
+      return res.status(400).json({
+        error: 'Enter a valid payment description.',
+      });
     }
 
-    const reference =
-      `NEMO${Date.now()}${crypto.randomBytes(4).toString('hex')}`
-        .toUpperCase();
+    const reference = createReference();
 
     const payment = await Payment.create({
       userId: req.userId,
@@ -57,6 +124,7 @@ router.post('/upi-intent', auth, async (req, res, next) => {
       category,
       description,
       reference,
+      paymentMethod: 'upi_intent',
       status: 'initiated',
     });
 
@@ -91,32 +159,47 @@ router.post('/upi-intent', auth, async (req, res, next) => {
 // User-reported result. This is NOT independent payment verification.
 router.post('/:id/report-paid', auth, async (req, res, next) => {
   try {
-    const payment = await Payment.findOne({
-      _id: req.params.id,
-      userId: req.userId,
-    });
+    const payment = await Payment.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        userId: req.userId,
+        status: 'initiated',
+      },
+      {
+        $set: {
+          status: 'user_reported',
+          reportedPaidAt: new Date(),
+        },
+      },
+      { new: true }
+    );
 
     if (!payment) {
-      return res.status(404).json({ error: 'Payment not found.' });
-    }
+      const existing = await Payment.findOne({
+        _id: req.params.id,
+        userId: req.userId,
+      }).select('_id status');
 
-    if (payment.status !== 'initiated') {
+      if (!existing) {
+        return res.status(404).json({
+          error: 'Payment not found.',
+        });
+      }
+
       return res.status(409).json({
         error: 'This payment can no longer be updated this way.',
       });
     }
 
-    payment.status = 'user_reported';
-    payment.reportedPaidAt = new Date();
-    await payment.save();
-
     return res.json({
       message: 'Payment recorded as user-reported.',
       payment: {
         id: payment._id,
-        reference: payment.reference,
+        amount: payment.amount,
+        category: payment.category,
         status: payment.status,
         verified: false,
+        reportedPaidAt: payment.reportedPaidAt,
       },
     });
   } catch (error) {
@@ -127,28 +210,43 @@ router.post('/:id/report-paid', auth, async (req, res, next) => {
 // User reports that the payment was cancelled.
 router.post('/:id/report-cancelled', auth, async (req, res, next) => {
   try {
-    const payment = await Payment.findOne({
-      _id: req.params.id,
-      userId: req.userId,
-    });
+    const payment = await Payment.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        userId: req.userId,
+        status: 'initiated',
+      },
+      {
+        $set: {
+          status: 'cancelled',
+        },
+      },
+      { new: true }
+    );
 
     if (!payment) {
-      return res.status(404).json({ error: 'Payment not found.' });
-    }
+      const existing = await Payment.findOne({
+        _id: req.params.id,
+        userId: req.userId,
+      }).select('_id status');
 
-    if (payment.status !== 'initiated') {
+      if (!existing) {
+        return res.status(404).json({
+          error: 'Payment not found.',
+        });
+      }
+
       return res.status(409).json({
         error: 'This payment can no longer be updated.',
       });
     }
 
-    payment.status = 'cancelled';
-    await payment.save();
-
     return res.json({
       message: 'Payment marked as cancelled.',
       payment: {
         id: payment._id,
+        amount: payment.amount,
+        category: payment.category,
         status: payment.status,
       },
     });
@@ -158,6 +256,7 @@ router.post('/:id/report-cancelled', auth, async (req, res, next) => {
 });
 
 // Transaction history.
+// Do not expose merchant details from older legacy records.
 router.get('/', auth, async (req, res, next) => {
   try {
     const payments = await Payment.find({
@@ -165,7 +264,9 @@ router.get('/', auth, async (req, res, next) => {
     })
       .sort({ createdAt: -1 })
       .limit(100)
-      .select('-__v')
+      .select(
+        'amount category currency reference paymentMethod status verificationSource verifiedAt reportedPaidAt createdAt updatedAt'
+      )
       .lean();
 
     return res.json({ payments });

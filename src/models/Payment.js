@@ -10,18 +10,20 @@ const paymentSchema = new mongoose.Schema(
       index: true,
     },
 
+    // Optional only for compatibility with older payment records.
+    // New QR payments do not save recipient details.
     merchantName: {
       type: String,
-      required: true,
       trim: true,
       maxlength: 80,
+      default: undefined,
     },
 
     merchantVpa: {
       type: String,
-      required: true,
       trim: true,
       lowercase: true,
+      default: undefined,
     },
 
     amount: {
@@ -43,11 +45,12 @@ const paymentSchema = new mongoose.Schema(
       ],
     },
 
+    // Optional for new QR payments.
     description: {
       type: String,
-      required: true,
       trim: true,
       maxlength: 120,
+      default: undefined,
     },
 
     currency: {
@@ -64,7 +67,7 @@ const paymentSchema = new mongoose.Schema(
 
     paymentMethod: {
       type: String,
-      enum: ['upi_intent'],
+      enum: ['upi_intent', 'qr_scan_upi'],
       default: 'upi_intent',
     },
 
